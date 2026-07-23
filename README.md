@@ -76,5 +76,3 @@ devineurs : un bon indice met tout le monde près de la cible, et il en profite.
 ## Ajouter des thèmes
 
 `src/themes.js` : une ligne `{ id, label, low, high }` par thème. C'est tout.
-# demicercle-server
-# demicercle-server
