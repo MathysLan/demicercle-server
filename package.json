@@ -1,0 +1,13 @@
+{
+  "name": "demicercle-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Serveur arbitre WebSocket du Jeu du Demi-Cercle (inspiré de Wavelength)",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node test.js"
+  },
+  "engines": { "node": ">=18" },
+  "dependencies": { "ws": "^8.18.0" }
+}
