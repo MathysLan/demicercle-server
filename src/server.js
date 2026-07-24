@@ -47,6 +47,7 @@ function createRoom(code) {
   return {
     code, phase: 'lobby',
     players: new Map(), hostId: null,
+    mode: 'auto',   // 'auto' = thèmes du catalogue ; 'custom' = le Guide écrit le sien
     order: [], rounds: 0, round: 0, usedThemes: [],
     r: null, // état du round : engine.createRound + locked Set
   };
@@ -60,6 +61,7 @@ wss.on('connection', (ws) => {
     if (m.action === 'join') onJoin(ws, m);
     else if (m.action === 'start') onStart(ws, m);
     else if (m.action === 'next') onNext(ws);
+    else if (m.action === 'theme') onTheme(ws, m);
     else if (m.action === 'clue') onClue(ws, m.text);
     else if (m.action === 'move') onMove(ws, m.value);
     else if (m.action === 'guess') onGuess(ws, m.value);
@@ -96,8 +98,23 @@ function onStart(ws, msg) {
   room.order = [...room.players.keys()];
   const asked = Math.trunc(+((msg && msg.rounds)) || 0);
   room.rounds = asked > 0 ? Math.min(20, asked) : room.order.length;
+  room.mode = (msg && msg.mode === 'custom') ? 'custom' : 'auto';
   room.round = 0; room.usedThemes = [];
   nextRound(room);
+}
+
+// Mode custom : le Guide définit son thème (label + extrémités). Pas la cible.
+function onTheme(ws, m) {
+  const room = rooms.get(ws.room);
+  if (!room || !room.r) return sendError(ws, 'aucun round en cours');
+  if (room.phase !== 'setup') return sendError(ws, "ce n'est pas le moment");
+  if (ws.id !== room.r.guideId) return sendError(ws, 'seul le Guide définit le thème');
+  const label = String(m.label || '').trim().slice(0, 40);
+  const low = String(m.low || '').trim().slice(0, 24);
+  const high = String(m.high || '').trim().slice(0, 24);
+  if (!label || !low || !high) return sendError(ws, 'remplis le thème et les deux extrémités');
+  room.r.theme = { id: 'custom', label, low, high };
+  startClue(room); // le Guide enchaîne sur l'indice
 }
 
 // Le MJ fait avancer la phase courante.
@@ -105,7 +122,14 @@ function onNext(ws) {
   const room = rooms.get(ws.room);
   if (!room) return sendError(ws, 'aucune room');
   if (ws.id !== room.hostId) return sendError(ws, 'seul le MJ peut passer');
-  if (room.phase === 'setup') startClue(room);
+  if (room.phase === 'setup') {
+    // en custom, si le Guide n'a pas défini son thème, le MJ force → thème du catalogue
+    if (room.mode === 'custom' && !room.r.theme) {
+      const theme = engine.pickTheme(THEMES, room.usedThemes);
+      room.usedThemes.push(theme.id); room.r.theme = theme;
+    }
+    startClue(room);
+  }
   else if (room.phase === 'clue') { if (!room.r.clue) room.r.clue = '—'; startGuessing(room); }
   else if (room.phase === 'guessing') showResults(room);
   else if (room.phase === 'results') nextRound(room);
@@ -119,12 +143,16 @@ function nextRound(room) {
   room.round++;
   const guideId = pickGuide(room);
   if (!guideId) return endGame(room);
-  const theme = engine.pickTheme(THEMES, room.usedThemes);
-  room.usedThemes.push(theme.id);
   room.r = engine.createRound(guideId);
   room.r.locked = new Set();
-  room.r.theme = theme;
   room.r.target = engine.pickTarget();
+  if (room.mode === 'custom') {
+    room.r.theme = null;               // le Guide l'écrira en phase setup
+  } else {
+    const theme = engine.pickTheme(THEMES, room.usedThemes);
+    room.usedThemes.push(theme.id);
+    room.r.theme = theme;
+  }
   room.r.phase = 'setup';
   broadcastPhase(room, 'setup');       // annonce Guide + thème (cible au Guide seul)
 }
@@ -225,7 +253,7 @@ function broadcastPhase(room, phase, extra) {
   room.phase = phase;
   const r = room.r;
   const base = {
-    type: 'phase', phase,
+    type: 'phase', phase, mode: room.mode,
     guide: r.guideId, guideName: (room.players.get(r.guideId) || {}).name || '?',
     theme: r.theme, round: room.round, of: room.rounds,
     ...extra,
