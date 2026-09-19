@@ -10,6 +10,7 @@
 //
 // Protocole texte (JSON) :
 //   client  → { action:'join', name, code?, avatar? }
+//             avatar = { kind:'emoji', emoji } | { kind:'image', emoji, src } — revalidé par src/avatar.js
 //   client  → { action:'start', rounds? }              host, lobby
 //   client  → { action:'next' }                        host : phase suivante
 //   client  → { action:'clue', text }                  Guide, phase clue
@@ -28,6 +29,7 @@ const http = require('http');
 const { WebSocketServer } = require('ws');
 const engine = require('./engine-demicercle');
 const THEMES = require('./themes');
+const { cleanAvatar } = require('./avatar');
 
 const CONFIG = { ROUNDS: +process.env.ROUNDS || 0, MIN_PLAYERS: 2, MAX_PLAYERS: 10 };
 
@@ -84,7 +86,7 @@ function onJoin(ws, { name, code, avatar }) {
     if (room.players.size >= CONFIG.MAX_PLAYERS) return sendError(ws, 'room pleine');
   }
   ws.room = room.code;
-  room.players.set(ws.id, { id: ws.id, name: cleanName, avatar: String(avatar || '🙂').slice(0, 4), ws, score: 0 });
+  room.players.set(ws.id, { id: ws.id, name: cleanName, avatar: cleanAvatar(avatar, '🙂'), ws, score: 0 });
   sendRoomState(room);
 }
 
@@ -209,7 +211,7 @@ function showResults(room) {
   if (guide) guide.score += out.guidePoints;
   const guesses = out.guessResults.map((gr) => {
     const p = room.players.get(gr.id);
-    return { id: gr.id, name: p ? p.name : '?', avatar: p ? p.avatar : '🙂', value: gr.value, points: gr.points };
+    return { id: gr.id, name: p ? p.name : '?', avatar: p ? p.avatar : cleanAvatar(null, '🙂'), value: gr.value, points: gr.points };
   });
   broadcastPhase(room, 'results', { target: out.target, clue: room.r.clue, guidePoints: out.guidePoints, guesses, scores: scoreboard(room) });
 }

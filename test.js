@@ -18,7 +18,7 @@ function client() {
   return {
     ws, q,
     send: (o) => ws.send(JSON.stringify(o)),
-    open: () => new Promise((r) => ws.on('open', r)),
+    open: () => (ws.readyState === 1 ? Promise.resolve() : new Promise((r) => ws.once('open', r))),
     hasType: (t) => q.some((m) => m.type === t),
     async nextType(t) { for (;;) { const m = await next(); if (m.type === t) return m; } },
     async nextPhase(p) { for (;;) { const m = await next(); if (m.type === 'phase' && m.phase === p) return m; } },
